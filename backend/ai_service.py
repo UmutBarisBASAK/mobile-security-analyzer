@@ -81,7 +81,8 @@ class AIService:
     
     def __init__(self, config: AIConfig):
         self.config = config
-        self.client = httpx.AsyncClient(timeout=120.0)
+        # Increased timeout to 300s (5 min) for large local models
+        self.client = httpx.AsyncClient(timeout=300.0)
         
     async def close(self):
         await self.client.aclose()
