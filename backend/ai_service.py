@@ -135,6 +135,41 @@ class AIService:
                 "provider": self.config.provider.value,
             }
     
+    def _optimize_findings(self, findings_list: List[Dict[str, Any]], max_examples: int = 3) -> List[Dict[str, Any]]:
+        """Group findings by category/pattern to reduce token usage while preserving coverage"""
+        grouped = {}
+        
+        for finding in findings_list:
+            # Create a unique key based on category and pattern
+            key = f"{finding.get('category', 'unknown')}:{finding.get('pattern_matched', 'unknown')}"
+            
+            if key not in grouped:
+                grouped[key] = {
+                    "category": finding.get("category"),
+                    "pattern": finding.get("pattern_matched"),
+                    "description": finding.get("description"),
+                    "total_count": 0,
+                    "examples": []
+                }
+            
+            grouped[key]["total_count"] += 1
+            
+            # Only keep first N examples
+            if len(grouped[key]["examples"]) < max_examples:
+                # Create a simplified example to save tokens
+                # Use filename only instead of full path to save space
+                file_path = finding.get("file_path", "")
+                filename = file_path.split("/")[-1] if file_path else "unknown"
+                
+                example = {
+                    "file": filename,
+                    "line": finding.get("line_number"),
+                    "code": (finding.get("code_snippet") or "").strip()[:150] # Truncate code
+                }
+                grouped[key]["examples"].append(example)
+        
+        return list(grouped.values())
+
     def _build_prompt(
         self, 
         findings: Dict[str, Any], 
@@ -146,11 +181,12 @@ class AIService:
             
         summary = findings.get("summary", {})
         
-        # Format findings for the prompt
+        # Optimize and group findings to prevent token overflow
+        # This converts 1000+ findings into a few grouped categories with examples
         formatted_findings = {
-            "root_detection": findings.get("root_detection", [])[:20],  # Limit to prevent token overflow
-            "ssl_pinning": findings.get("ssl_pinning", [])[:20],
-            "native_protection": findings.get("native_protection", [])[:10],
+            "root_detection": self._optimize_findings(findings.get("root_detection", [])),
+            "ssl_pinning": self._optimize_findings(findings.get("ssl_pinning", [])),
+            "native_protection": self._optimize_findings(findings.get("native_protection", [])),
         }
         
         return FRIDA_BYPASS_PROMPT.format(
